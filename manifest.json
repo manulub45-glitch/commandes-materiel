@@ -1,0 +1,9 @@
+{
+  "name": "Commandes matériel – Diffusion Services",
+  "short_name": "Commandes",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0b5d63",
+  "lang": "fr"
+}

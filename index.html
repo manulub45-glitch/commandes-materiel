@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Commandes matériel chantiers</title>
+<meta name="theme-color" content="#0b5d63">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: bureau sobre, direct, pour l'ADV et les chargés d'affaires
+   IDEA: le bon de commande qui passe de l'ADV au chargé d'affaires et revient avec une date de livraison
+   PICTURE: la liste de fiches elle-même, urgences en rouge en tête, date de chantier et date de livraison côte à côte
+   COLOUR and TYPE: blanc, encre #14161a, sarcelle #0b5d63, rouge alerte ; Libre Caslon + Inter
+   LAYOUT: titre et rôle, suivi par chargé d'affaires, onglets, fiches ; formulaires en panneau */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e4eaea);--mut:light-dark(#5b6266,#93a0a2);--rule:light-dark(#dde1e2,#25302f);--card:light-dark(#fff,#121c1d);--soft:light-dark(#f2f6f6,#16211f);--teal:light-dark(#0b5d63,#5fb3b8);--red:light-dark(#b3261e,#ff8a80);--amb:light-dark(#9a5800,#f0b35a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.08;margin:0;text-wrap:balance}
+.band{padding:clamp(18px,3.2vw,44px) max(5vw,16px);max-width:1240px;margin:auto}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;border-radius:8px;border:1px solid var(--rule);background:var(--card);padding:0 16px;cursor:pointer}
+button.pri{background:var(--teal);border-color:var(--teal);color:light-dark(#fff,#0d1416);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.mut{color:var(--mut)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
+.top h1{font-size:clamp(30px,5vw,46px)}
+.who{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.who select{min-height:44px;border-radius:8px;border:1px solid var(--rule);background:var(--card);padding:0 10px}
+#banner{margin-top:14px;padding:10px 14px;border-radius:8px;background:var(--soft);font-size:14px;display:none}
+</style>
+<header class="band" style="padding-bottom:6px">
+  <div class="top">
+    <div>
+      <p class="mut small" style="margin:0 0 6px">Diffusion Services · commandes de matériel</p>
+      <h1>Chantiers à approvisionner</h1>
+    </div>
+    <div class="who">
+      <span id="me" class="small mut"></span>
+      <label for="role" class="small mut" id="roleLbl" hidden>Vue</label>
+      <select id="role" hidden>
+        <option value="ADV">ADV (bureau)</option>
+        <option value="JMI">José Miguel</option>
+        <option value="AMO">Anthony Moons</option>
+        <option value="ALL">Direction</option>
+      </select>
+      <button class="pri" id="btnNew" hidden>+ Devis accepté</button>
+      <button id="btnOut" hidden>Se déconnecter</button>
+    </div>
+  </div>
+  <div id="banner"></div>
+</header>
+
+<style>
+.suivi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 24px}
+.s{border-top:3px solid var(--rule);padding-top:10px}
+.s.red{border-top-color:var(--red)}
+.s h3{margin:0 0 4px;font-size:15px;font-weight:600}
+.s .big{font:400 clamp(26px,3.6vw,36px)/1.1 "Libre Caslon Text",Georgia,serif}
+.s.red .big{color:var(--red)}
+@media(max-width:700px){.suivi{grid-template-columns:1fr}}
+</style>
+<section class="band" style="padding-top:10px;padding-bottom:10px">
+  <div class="suivi" id="suivi"></div>
+</section>
+
+<style>
+.tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chip{min-height:40px;border-radius:20px;padding:0 14px;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip i{font-style:normal;opacity:.7;margin-left:4px}
+.chip.hot{border-color:var(--red);color:var(--red);font-weight:600}
+.chip.hot[aria-pressed=true]{background:var(--red);border-color:var(--red);color:light-dark(#fff,#1a0b0a)}
+.bdg{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:6px;border-radius:10px;background:var(--red);color:light-dark(#fff,#1a0b0a);font-size:12px;font-weight:700}
+.chip.hot[aria-pressed=true] .bdg{background:light-dark(#fff,#1a0b0a);color:var(--red)}
+.search{display:flex;gap:8px;margin-bottom:12px}
+#q{flex:1;min-height:48px;border-radius:24px;border:2px solid var(--rule);background:var(--card);padding:0 18px}
+#q:focus{border-color:var(--teal)}
+.where{font-weight:600;color:var(--teal)}
+.dayhead{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dayhead input{min-height:44px;border:1px solid var(--rule);border-radius:8px;background:var(--card);padding:0 10px}
+.dayhead button{min-width:44px;font-size:18px}.dayhead button[data-d="0"]{font-size:15px}
+.sec{margin:14px 0 2px;font-size:15px;font-weight:600;color:var(--mut)}
+.viewer{display:grid;gap:10px;max-height:70vh;overflow:auto;background:var(--soft);padding:8px;border-radius:8px}
+.viewer canvas{width:100%;height:auto;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.list{display:grid;gap:10px;margin-top:14px}
+.fiche{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;border:1px solid var(--rule);border-left:5px solid var(--teal);border-radius:10px;padding:12px 16px;background:var(--card);cursor:pointer;text-align:left;width:100%;min-height:auto}
+.fiche.red{border-left-color:var(--red);background:color-mix(in srgb,var(--red) 5%,var(--card))}
+.fiche.amb{border-left-color:var(--amb)}.fiche.ok{border-left-color:var(--rule)}
+.fiche h3{margin:0;font-size:17px;font-weight:600}
+.dates{text-align:right;white-space:nowrap;font-size:14px}
+.dates b{font-weight:600}
+.tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:10px;background:var(--soft);white-space:nowrap}
+.tag.red{background:var(--red);color:light-dark(#fff,#1a0b0a);font-weight:600}
+.tag.amb{background:color-mix(in srgb,var(--amb) 16%,transparent);color:var(--amb);font-weight:600}
+.empty{padding:28px;text-align:center;border:1px dashed var(--rule);border-radius:10px}
+@media(max-width:520px){.fiche{grid-template-columns:1fr}.dates{text-align:left}}
+</style>
+<main class="band" style="padding-top:8px">
+  <div class="search"><input id="q" type="search" placeholder="Chercher une réf. de devis ou une adresse" aria-label="Chercher une référence de devis ou une adresse" autocomplete="off"><button id="qx" hidden>Effacer</button></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="list" id="list"><div class="empty mut">Chargement…</div></div>
+</main>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:10;overflow-y:auto;padding:max(3vh,12px) 12px}
+.ov.open{display:block}
+.pan{max-width:640px;margin:auto;background:var(--bg);border-radius:14px;padding:22px clamp(16px,3vw,28px);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.pan h2{font-size:28px;margin-bottom:4px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin-top:14px}
+.full{grid-column:1/-1}
+label.f{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+label.f input,label.f select,label.f textarea{min-height:44px;border:1px solid var(--rule);border-radius:8px;background:var(--card);padding:8px 10px;color:var(--ink)}
+.opt{display:flex;gap:10px;align-items:center;min-height:44px;padding:8px 12px;border:1px solid var(--rule);border-radius:8px;cursor:pointer}
+.opt input{width:20px;height:20px;accent-color:var(--teal)}
+.opt.risk input{accent-color:var(--red)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:18px}
+dl{display:grid;grid-template-columns:10em minmax(0,1fr);gap:6px 12px;margin:14px 0}
+dt{color:var(--mut);font-size:14px}dd{margin:0}
+.hist{border-top:1px solid var(--rule);margin-top:14px;padding:10px 0 0 18px;font-size:14px}
+.drop{border:2px dashed var(--rule);border-radius:10px;padding:14px}
+.drop.over{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 8%,transparent)}
+.err{color:var(--red);font-size:14px;min-height:1em;margin-top:8px}
+@media(max-width:600px){.grid{grid-template-columns:1fr}dl{grid-template-columns:1fr}dt{margin-top:6px}}
+</style>
+<div class="ov" id="ov" role="dialog" aria-modal="true"><div class="pan" id="pan"></div></div>
+<div class="ov" id="login" role="dialog" aria-modal="true" aria-labelledby="lgT" style="background:var(--bg)"><div class="pan" style="max-width:420px;margin-top:8vh;box-shadow:none;border:1px solid var(--rule)">
+  <p class="mut small" style="margin:0 0 6px">Diffusion Services · commandes de matériel</p>
+  <h2 id="lgT">Connexion</h2>
+  <form id="lgF" class="grid" style="grid-template-columns:1fr">
+    <label class="f">Adresse e-mail<input name="email" type="email" autocomplete="username" required></label>
+    <label class="f">Mot de passe<input name="pw" type="password" autocomplete="current-password" required></label>
+    <button class="pri" type="submit">Se connecter</button>
+  </form>
+  <div class="err" id="lgErr"></div>
+  <p class="small mut">Pas de compte ou mot de passe oublié : demandez à la direction.</p>
+</div></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+{
+const CA={JMI:"José Miguel",AMO:"Anthony Moons",URGENT:"URGENT"};
+const ALERTE_J=3,VIGIL_J=7;
+const MODE={livraison:"Livraison",dispo:"Mise à dispo fournisseur"};
+const EN_CMD=["commande","manque"],FINI=["recu","sansmat"];
+let rows=[],db=null,assets=null,live=false,tab=null,qv="",curDetail=null,sb=null,myRole=null;
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
+const pd=s=>{if(!s)return null;const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
+const days=s=>{const d=pd(s);return d?Math.round((d-pd(today()))/864e5):null};
+const fd=s=>s?pd(s).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"}):"—";
+const role=()=>$("#role").value;
+const isCA=()=>role()==="JMI"||role()==="AMO";
+try{const r=localStorage.getItem("cm_view");if(r)$("#role").value=r}catch(e){}
+
+/* une fiche ancienne version (statut valide…) est lue comme « à traiter » */
+const norm=r=>({...r,mode:r.mode||"livraison",statut:["attente","commande","sansmat","recu","manque"].includes(r.statut)?r.statut:(r.cmd?(r.cmd.aucun?"sansmat":"commande"):"attente"),livraison:r.livraison||(r.cmd&&r.cmd.livraison)||null,fournisseur:r.fournisseur||(r.cmd&&r.cmd.fournisseur)||"",datePlan:r.datePlan||r.dateDebut||null,ca:r.ca||"URGENT"});
+
+function alerts(r){
+  const a=[],d=days(r.datePlan);
+  if(r.ca==="URGENT"&&r.statut==="attente")a.push(["red","URGENT · matériel à commander"]);
+  if(r.risque)a.push(["red","Risque sur la livraison"]);
+  if(r.statut==="manque")a.push(["red","Manque matériel"]);
+  const j=d===null?"":d<0?"chantier passé":d===0?"chantier aujourd'hui":"chantier dans "+d+" j";
+  if(r.statut==="attente"&&d!==null&&d<=ALERTE_J)a.push(["red","Non commandé · "+j]);
+  else if(r.statut==="attente"&&d!==null&&d<=VIGIL_J)a.push(["amb","À commander · "+j]);
+  if(r.statut==="commande"&&d!==null&&d<=ALERTE_J)a.push(["red","Non reçu · "+j]);
+  if(r.statut==="commande"&&r.datePlan&&d>ALERTE_J){
+    const w=r.mode==="dispo"?"Mise à dispo":"Livraison";
+    if(!r.livraison)a.push(["amb","Date de "+w.toLowerCase()+" inconnue"]);
+    else if(r.livraison>r.datePlan)a.push(["red",w+" après la date du chantier"]);
+    else if(r.livraison===r.datePlan)a.push(["amb",w+" le jour du chantier"]);
+  }
+  return a;
+}
+const lvl=r=>{const a=alerts(r);return a.some(x=>x[0]==="red")?"red":a.length?"amb":""};
+const stLabel=r=>r.statut==="attente"?"À commander":r.statut==="sansmat"?"Pas de matériel":r.statut==="recu"?"Matériel reçu":r.statut==="manque"?"Manque matériel":(r.mode==="dispo"?"Commandé · à retirer":"Commandé · en livraison")+(r.fournisseur?" · "+r.fournisseur:"");
+
+function sortList(v){
+  const k=r=>[r.ca==="URGENT"&&r.statut==="attente"?0:1,lvl(r)==="red"?0:lvl(r)==="amb"?1:2,r.datePlan||"9999-99-99",r.cree||0];
+  return v.slice().sort((a,b)=>{const x=k(a),y=k(b);for(let i=0;i<x.length;i++){if(x[i]<y[i])return-1;if(x[i]>y[i])return 1}return 0});
+}
+function tabsFor(){
+  if(isCA()){const me=role();return[
+    ["todo","À commander",r=>(r.ca===me||r.ca==="URGENT")&&(r.statut==="attente"||(r.risque&&!FINI.includes(r.statut)))],
+    ["cmd","Mes commandes en cours",r=>(r.ca===me||r.traitePar===me)&&EN_CMD.includes(r.statut)],
+    ["urg","Urgents",r=>r.ca==="URGENT"&&!FINI.includes(r.statut)],
+    ["done","Reçus",r=>(r.ca===me||r.traitePar===me)&&FINI.includes(r.statut)],
+    ["day","Par date",onDay]]}
+  return[
+    ["alert","Alertes",r=>lvl(r)!==""],
+    ["wait","À commander",r=>r.statut==="attente"],
+    ["cmd","En commande",r=>EN_CMD.includes(r.statut)],
+    ["past","Reçus",r=>FINI.includes(r.statut)],
+    ["day","Par date",onDay]];
+}
+let dayD=today();
+const onDay=r=>!!dayD&&(r.datePlan===dayD||r.livraison===dayD);
+const shift=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
+function renderSuivi(){
+  const m=today().slice(0,7);
+  const who=isCA()?[role()]:["JMI","AMO"];
+  const urg=rows.filter(r=>r.ca==="URGENT"&&r.statut==="attente").length;
+  const html=who.map(c=>{
+    const todo=rows.filter(r=>r.ca===c&&r.statut==="attente");
+    const late=todo.filter(r=>lvl(r)==="red").length;
+    const done=rows.filter(r=>r.traitePar===c&&r.traiteLe&&new Date(r.traiteLe).toISOString().slice(0,7)===m&&r.cree);
+    const dl=done.map(r=>(r.traiteLe-r.cree)/864e5);
+    const moy=dl.length?(dl.reduce((a,b)=>a+b,0)/dl.length):null;
+    const risk=rows.filter(r=>(r.ca===c||r.traitePar===c)&&r.risque&&!FINI.includes(r.statut)).length;
+    const enc=rows.filter(r=>(r.ca===c||r.traitePar===c)&&EN_CMD.includes(r.statut));
+    const encR=enc.filter(r=>lvl(r)==="red").length;
+    return`<div class="s${late?" red":""}"><h3>${esc(CA[c])}</h3><span class="big">${todo.length}</span> <span class="mut small">à traiter${late?` · <b style="color:var(--red)">${late} en alerte</b>`:""}</span>
+      <div class="small mut">${enc.length} commande${enc.length>1?"s":""} en cours${encR?` · <b style="color:var(--red)">${encR} non reçue${encR>1?"s":""} ou incomplète${encR>1?"s":""}</b>`:""}</div>
+      <div class="small mut">Ce mois : ${done.length} traité${done.length>1?"s":""}${moy!==null?` · délai moyen ${moy<1?"moins d'1 j":moy.toFixed(1).replace(".",",")+" j"}`:""}${risk?` · ${risk} risque${risk>1?"s":""} ouvert${risk>1?"s":""}`:""}</div></div>`}).join("");
+  $("#suivi").innerHTML=`<div class="s${urg?" red":""}"><h3>Urgents</h3><span class="big">${urg}</span> <span class="mut small">à commander par le premier disponible</span></div>`+html;
+}
+function renderTabs(){
+  const T=tabsFor();if(!T.find(t=>t[0]===tab))tab=T[0][0];
+  $("#tabs").innerHTML=T.map(([k,l,f])=>{const v=rows.filter(f),n=v.filter(r=>lvl(r)==="red").length;
+    return`<button class="chip${n?" hot":""}" data-t="${k}" aria-pressed="${tab===k}"${n?` aria-label="${l}, ${n} en alerte"`:""}>${l}<i>${v.length}</i>${n?`<b class="bdg">${n}</b>`:""}</button>`}).join("");
+  $("#tabs").style.opacity=qv.trim()?".45":"";
+}
+/* recherche : dans tout le fichier, quel que soit l'onglet */
+const nrm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ");
+function whereIs(r){
+  const t=tabsFor().filter(t=>t[0]!=="alert"&&t[0]!=="day"&&t[2](r)).map(t=>t[1]);
+  return t.length?"Onglet « "+t.join(" », « ")+" »":"Hors de vos listes ("+(CA[r.ca]||r.ca)+")";
+}
+function renderList(){
+  const q=nrm(qv.trim());
+  let v;
+  if(q){
+    v=sortList(rows.filter(r=>nrm([r.ref,r.adresse].join(" ")).includes(q)));
+    if(!v.length){$("#list").innerHTML=`<div class="empty"><strong>Aucun devis « ${esc(qv.trim())} »</strong><div class="mut" style="margin:6px 0 12px">Il n'a pas encore été créé dans l'outil.</div>${role()==="ADV"||role()==="ALL"?'<button class="pri" id="qNew">Créer ce devis</button>':""}</div>`;return}
+  }else if(tab==="day"){return renderDay()}else{
+    const T=tabsFor(),f=T.find(t=>t[0]===tab)[2];
+    v=rows.filter(f);
+    v=tab==="past"?v.sort((a,b)=>(b.datePlan||"").localeCompare(a.datePlan||"")):sortList(v);
+  }
+  if(!v.length){$("#list").innerHTML=`<div class="empty mut">${rows.length?"Rien dans cette liste.":(role()==="ADV"?"Aucun devis pour l'instant. Ajoutez le premier avec « + Devis accepté ».":"Aucun devis transmis pour l'instant.")}</div>`;return}
+  $("#list").innerHTML=(!q&&(tab==="past"||tab==="done")?`<p class="small mut" style="margin:0">Les fiches et leur PDF sont supprimés 30 jours après la réception du matériel, ou 30 jours après la date du chantier.</p>`:"")+v.map(r=>card(r,q)).join("");
+}
+function card(r,q){
+    const a=alerts(r),L=lvl(r);
+    const st=esc(stLabel(r));
+    return`<button class="fiche ${L||(r.statut==="attente"?"":"ok")}" data-id="${esc(r.id)}">
+      <div><h3>${r.ca==="URGENT"?'<span class="tag red">URGENT</span> ':""}${esc(r.ref)}</h3>
+        <div class="small mut">${esc(r.adresse||"Adresse non renseignée")}${r.ca!=="URGENT"?" · "+esc(CA[r.ca]):r.traitePar?" · pris par "+esc(CA[r.traitePar]):""}</div></div>
+      <div class="dates">Chantier <b>${r.datePlan?fd(r.datePlan):"à planifier"}</b>${EN_CMD.includes(r.statut)?`<br>${r.mode==="dispo"?"Mise à dispo":"Livraison"} <b>${r.livraison?fd(r.livraison):"?"}</b>`:""}</div>
+      ${q?`<div class="small where" style="grid-column:1/-1">${esc(whereIs(r))}</div>`:""}
+      <div style="grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="tag">${st}</span>${a.filter(x=>x[1]!=="URGENT · matériel à commander").map(x=>`<span class="tag ${x[0]}">${esc(x[1])}</span>`).join("")}</div></button>`;
+}
+function renderDay(){
+  if(!dayD)dayD=today();
+  const ch=sortList(rows.filter(r=>r.datePlan===dayD));
+  const arr=sortList(rows.filter(r=>r.livraison===dayD&&(EN_CMD.includes(r.statut)||r.statut==="recu")));
+  const n=s=>ch.filter(r=>s.includes(r.statut)).length;
+  const big=pd(dayD).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  $("#list").innerHTML=`<div class="dayhead"><button data-d="-1" aria-label="Jour précédent">‹</button><input type="date" id="dayIn" value="${esc(dayD)}" aria-label="Date"><button data-d="1" aria-label="Jour suivant">›</button><button data-d="0">Aujourd'hui</button></div>
+    <h2 style="font-size:clamp(24px,3.4vw,32px);margin:6px 0 0">${esc(big.charAt(0).toUpperCase()+big.slice(1))}</h2>
+    <p class="mut" style="margin:2px 0 6px">${ch.length?`${ch.length} chantier${ch.length>1?"s":""} · ${n(["recu","sansmat"])} matériel prêt · ${n(EN_CMD)} en commande · ${n(["attente"])} à commander`:"Aucun chantier planifié ce jour-là."}</p>
+    ${ch.length?`<h3 class="sec">Chantiers du jour</h3>`+ch.map(r=>card(r)).join(""):""}
+    ${arr.length?`<h3 class="sec">Livraisons et mises à dispo prévues ce jour</h3>`+arr.map(r=>card(r)).join(""):""}
+    <p class="small mut">Toutes les fiches, tous chargés d'affaires confondus. Les fiches de plus de 30 jours sont supprimées automatiquement.</p>`;
+}
+function render(){
+  $("#btnNew").hidden=!(role()==="ADV"||role()==="ALL");
+  renderSuivi();renderTabs();renderList();
+}
+
+/* ---------- panneaux ---------- */
+const close=()=>{curDetail=null;$("#ov").classList.remove("open")};
+function open(html,did){curDetail=did||null;$("#pan").innerHTML=html;$("#ov").classList.add("open");const f=$("#pan input:not([type=checkbox]):not([type=radio]),#pan button");f&&f.focus()}
+$("#ov").addEventListener("click",e=>{if(e.target.id==="ov")close()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
+const fld=(n,l,t="text",v="",x="")=>`<label class="f ${x}">${l}<input name="${n}" type="${t}" value="${esc(v)}"></label>`;
+const form=()=>Object.fromEntries(new FormData($("#pan form")));
+
+function advForm(r){
+  const e=r||{},isNew=!r;
+  open(`<h2>${isNew?"Devis accepté":"Modifier la fiche"}</h2><p class="mut small" style="margin:0">La fiche part dans la liste du chargé d'affaires choisi. « URGENT » la place en rouge en tête de la liste de tous.</p>
+  <form class="grid">
+    ${fld("ref","Référence du devis *","text",e.ref)}
+    <label class="f">Attribuer à *<select name="ca">${["JMI","AMO","URGENT"].map(k=>`<option value="${k}"${(e.ca||"JMI")===k?" selected":""}>${CA[k]}</option>`).join("")}</select></label>
+    ${fld("adresse","Adresse du chantier *","text",e.adresse,"full")}
+    ${fld("datePlan","Date planifiée (si connue)","date",e.datePlan)}
+    <span></span>
+    <label class="f full">Commentaire<textarea name="note" rows="2">${esc(e.note)}</textarea></label>
+    <div class="full drop" id="drop">${assets?`<strong>Devis signé (PDF)</strong>${e.pdf?` <span class="small mut">· actuel : ${esc(e.pdf.name)}</span>`:""}
+      <div class="small mut" style="margin:4px 0 8px">Glissez le PDF ici depuis vos téléchargements ou votre messagerie, ou choisissez-le.</div>
+      <input type="file" name="pdf" accept="application/pdf,.pdf" aria-label="Choisir le PDF du devis"><div id="fileName" class="small" style="margin-top:6px;font-weight:600"></div>`:'<span class="small mut">Dépôt de PDF indisponible avec votre accès : demandez l\'accès Contributeur.</span>'}</div>
+  </form><div class="err" id="err"></div>
+  <div class="acts"><button data-a="${isNew?"close":"back"}" data-id="${esc(e.id||"")}">Annuler</button><button class="pri" data-a="${isNew?"create":"saveAdv"}" data-id="${esc(e.id||"")}">${isNew?"Transmettre":"Enregistrer"}</button></div>`);
+  pendingFile=null;
+  const dz=$("#drop"),inp=$("#pan input[type=file]");
+  if(dz&&inp){
+    dz.addEventListener("dragover",ev=>{ev.preventDefault();dz.classList.add("over")});
+    dz.addEventListener("dragleave",()=>dz.classList.remove("over"));
+    dz.addEventListener("drop",ev=>{ev.preventDefault();ev.stopPropagation();dz.classList.remove("over");takeFile(ev.dataTransfer)});
+    inp.addEventListener("change",()=>setFile(inp.files[0]));
+  }
+}
+let pendingFile=null;
+/* lecture du PDF dans la page (pdf.js), le lien direct étant bloqué par le cadre de l'outil */
+let pdfLib=null;
+function loadPdfJs(){
+  if(pdfLib)return pdfLib;
+  pdfLib=new Promise((ok,ko)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    s.onload=()=>{const L=window.pdfjsLib;if(!L)return ko(new Error("lecteur PDF absent"));L.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";ok(L)};
+    s.onerror=()=>{pdfLib=null;ko(new Error("lecteur PDF non chargé"))};document.head.appendChild(s)});
+  return pdfLib;
+}
+async function showPdf(id){
+  const r=rows.find(x=>x.id===id);if(!r||!r.pdf)return;
+  let abs="#";
+  try{const {data}=await sb.storage.from("devis").createSignedUrl(r.pdf.path,3600);if(data&&/^https:\/\//.test(data.signedUrl))abs=data.signedUrl}catch(e){}
+  open(`<h2>${esc(r.ref)}</h2><p class="mut small" style="margin:0 0 10px">${esc(r.pdf.name)}</p>
+    <div class="viewer" id="viewer"><div class="mut small" style="padding:20px;text-align:center" id="vmsg">Ouverture du devis…</div></div>
+    <div class="acts" style="justify-content:space-between"><a href="${esc(abs)}" target="_blank" rel="noopener" class="small" style="align-self:center">Ouvrir dans un nouvel onglet</a><button data-a="back" data-id="${esc(id)}">Retour à la fiche</button></div>`);
+  try{
+    const [L,dl]=await Promise.all([loadPdfJs(),sb.storage.from("devis").download(r.pdf.path)]);
+    if(dl.error||!dl.data)throw new Error("fichier introuvable");
+    const data=new Uint8Array(await dl.data.arrayBuffer());
+    const doc=await L.getDocument({data}).promise;
+    const vw=$("#viewer");if(!vw)return;vw.innerHTML="";
+    const w=Math.max(320,vw.clientWidth-16),dpr=Math.min(2,window.devicePixelRatio||1);
+    for(let p=1;p<=doc.numPages;p++){
+      if(!$("#viewer"))return;
+      const pg=await doc.getPage(p),v0=pg.getViewport({scale:1}),sc=w/v0.width*dpr,vp=pg.getViewport({scale:sc});
+      const c=document.createElement("canvas");c.width=vp.width;c.height=vp.height;c.setAttribute("aria-label","Page "+p);
+      vw.appendChild(c);await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+    }
+  }catch(e){const m=$("#vmsg")||$("#viewer");if(m)m.textContent="Impossible d'afficher le devis ici : "+(e&&e.message||e)+". Essayez « Ouvrir dans un nouvel onglet ».";}
+}
+const isPdf=f=>f&&(/pdf/i.test(f.type)||/\.pdf$/i.test(f.name));
+function takeFile(dt){
+  const f=[...(dt&&dt.files||[])].find(isPdf);
+  if(f)return setFile(f);
+  const e=$("#err");if(e)e.textContent=dt&&dt.files&&dt.files.length?"Ce fichier n'est pas un PDF.":"Rien n'a été reçu : enregistrez d'abord la pièce jointe (dans Téléchargements), puis glissez-la ici.";
+}
+function setFile(f){
+  if(!f)return;
+  if(!isPdf(f)){const e=$("#err");if(e)e.textContent="Ce fichier n'est pas un PDF.";return}
+  pendingFile=f;const n=$("#fileName");if(n)n.textContent="✓ "+f.name;
+  const e=$("#err");if(e)e.textContent="";
+  const ref=$("#pan [name=ref]");if(ref&&!ref.value.trim())ref.value=f.name.replace(/\.pdf$/i,"");
+}
+function caForm(id){
+  const r=rows.find(x=>x.id===id);const sm=r.statut==="sansmat";
+  open(`<h2>Matériel · ${esc(r.ref)}</h2><p class="mut small" style="margin:0">${esc(r.adresse||"")} · chantier ${r.datePlan?fd(r.datePlan):"pas encore planifié"}</p>
+  <form class="grid">
+    <label class="opt"><input type="radio" name="choix" value="livraison"${!sm&&r.mode!=="dispo"?" checked":""}> Commandé · livraison</label>
+    <label class="opt"><input type="radio" name="choix" value="dispo"${!sm&&r.mode==="dispo"?" checked":""}> Commandé · mise à dispo fournisseur</label>
+    <label class="opt full"><input type="radio" name="choix" value="sansmat"${sm?" checked":""}> Pas de matériel à commander</label>
+    ${fld("fournisseur","Fournisseur","text",r.fournisseur)}
+    <label class="f"><span id="lblDate">Date de livraison prévue</span><input name="livraison" type="date" value="${esc(r.livraison)}"></label>
+    <label class="opt risk full"><input type="checkbox" name="risque" value="1"${r.risque?" checked":""}> Risque sur la livraison (la fiche reste dans ma liste et l'ADV est alertée)</label>
+    <label class="f full">Commentaire<textarea name="noteCa" rows="2">${esc(r.noteCa)}</textarea></label>
+  </form><div class="err" id="err"></div>
+  <div class="acts"><button data-a="back" data-id="${esc(id)}">Retour</button><button class="pri" data-a="saveCa" data-id="${esc(id)}">Enregistrer</button></div>`);
+  const sync=()=>{const ch=form().choix,c=ch==="sansmat";$("#pan [name=fournisseur]").disabled=c;$("#pan [name=livraison]").disabled=c;$("#lblDate").textContent=ch==="dispo"?"Date de mise à dispo chez le fournisseur":"Date de livraison prévue"};
+  $("#pan form").addEventListener("change",sync);sync();
+}
+function detail(id){
+  const r=rows.find(x=>x.id===id);if(!r)return close();
+  const a=alerts(r),ro=role();
+  const canCa=isCA()&&r.statut!=="recu"&&(r.ca===ro||r.ca==="URGENT"||r.traitePar===ro);
+  const canAdv=ro==="ADV"||ro==="ALL";
+  open(`<p class="mut small" style="margin:0">${r.ca==="URGENT"?'<span class="tag red">URGENT</span>':esc(CA[r.ca])}</p>
+  <h2>${esc(r.ref)}</h2><div style="display:flex;gap:6px;flex-wrap:wrap">${a.map(x=>`<span class="tag ${x[0]}">${esc(x[1])}</span>`).join("")}</div>
+  <dl>
+    <dt>Adresse</dt><dd>${esc(r.adresse||"—")}</dd>
+    <dt>Chantier</dt><dd>${r.datePlan?fd(r.datePlan):"Pas encore planifié"}</dd>
+    <dt>Devis PDF</dt><dd>${r.pdf?`<button data-a="pdf" data-id="${esc(id)}" style="min-height:40px">Voir le devis · ${esc(r.pdf.name)}</button>`:"—"}</dd>
+    ${r.note?`<dt>Commentaire ADV</dt><dd>${esc(r.note)}</dd>`:""}
+    <dt>Matériel</dt><dd><strong>${esc(stLabel(r))}</strong>${r.statut!=="attente"&&r.statut!=="sansmat"?`<div>Commandé${r.fournisseur?" chez "+esc(r.fournisseur):""} · ${r.mode==="dispo"?"mise à dispo":"livraison"} ${r.livraison?fd(r.livraison):"date non communiquée"}</div>`:""}${r.recuPar?`<div class="small mut">${r.statut==="manque"?"Manque signalé":"Reçu"} par ${esc(r.recuPar)}${r.recuLe?" le "+esc(new Date(r.recuLe).toLocaleDateString("fr-FR")):""}</div>`:""}${r.manque&&r.statut==="manque"?`<div style="color:var(--red)">Manque : ${esc(r.manque)}</div>`:""}</dd>
+    ${r.traitePar?`<dt>Traité par</dt><dd>${esc(CA[r.traitePar]||r.traitePar)}${r.traiteLe&&r.cree?` · ${Math.max(0,Math.round((r.traiteLe-r.cree)/864e5))} j après la saisie`:""}</dd>`:""}
+    ${r.noteCa?`<dt>Commentaire chargé d'affaires</dt><dd>${esc(r.noteCa)}</dd>`:""}
+  </dl>
+  <div class="acts" style="justify-content:space-between"><span style="display:flex;gap:8px;flex-wrap:wrap">${canAdv?`<button data-a="edit" data-id="${esc(id)}">Modifier / date planifiée</button><button data-a="del" data-id="${esc(id)}">Supprimer</button>`:""}</span>
+  <span style="display:flex;gap:8px;flex-wrap:wrap"><button data-a="close">Fermer</button>${EN_CMD.includes(r.statut)?`<button data-a="fManque" data-id="${esc(id)}">Manque matériel</button><button class="pri" data-a="recu" data-id="${esc(id)}">Matériel reçu</button>`:""}${canCa?`<button class="pri" data-a="fCa" data-id="${esc(id)}">${r.statut==="attente"?"Traiter la commande":"Mettre à jour"}</button>`:""}</span></div>
+  <ul class="hist mut">${(r.hist||[]).slice().reverse().map(h=>`<li>${esc(new Date(h.t).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}))} · ${esc(h.r)} · ${esc(h.a)}</li>`).join("")}</ul>`,id);
+}
+
+/* ---------- écritures ---------- */
+const who=()=>{const r=myRole||role();return r==="ALL"?"Direction":r==="ADV"?"ADV":CA[r]};
+const H=a=>({t:Date.now(),r:who(),a});
+async function save(id,data,msg){
+  const r=rows.find(x=>x.id===id)||{};
+  data.hist=[...(r.hist||[]),H(msg)].slice(-40);data.maj=Date.now();
+  const {error}=await sb.rpc("patch_chantier",{p_id:id,p_patch:data});
+  if(error)throw error;
+  Object.assign(r,data);render();
+}
+async function act(a,id,btn){
+  const err=m=>{const e=$("#err");if(e)e.textContent=m};
+  try{
+    if(a==="close")return close();
+    if(a==="back")return id?detail(id):close();
+    if(a==="edit")return advForm(rows.find(x=>x.id===id));
+    if(a==="fCa")return caForm(id);
+    if(a==="pdf")return showPdf(id);
+    if(a==="fManque"){const r=rows.find(x=>x.id===id);return open(`<h2>Manque matériel · ${esc(r.ref)}</h2><p class="mut small" style="margin:0">${esc(r.adresse||"")} · chantier ${r.datePlan?fd(r.datePlan):"pas encore planifié"}</p>
+      <form class="grid"><label class="f full">Ce qui manque *<textarea name="manque" rows="3">${esc(r.manque)}</textarea></label></form><div class="err" id="err"></div>
+      <div class="acts"><button data-a="back" data-id="${esc(id)}">Retour</button><button class="pri" data-a="saveManque" data-id="${esc(id)}">Signaler le manque</button></div>`)}
+    btn.disabled=true;
+    if(a==="create"||a==="saveAdv"){
+      const f=form();
+      if(!f.ref.trim()||!f.adresse.trim()){btn.disabled=false;return err("La référence du devis et l'adresse sont obligatoires.")}
+      const d={ref:f.ref.trim(),ca:f.ca,adresse:f.adresse.trim(),datePlan:f.datePlan||null,note:f.note.trim()};
+      const file=pendingFile||$("#pan input[type=file]")?.files?.[0];
+      const nid=a==="create"?"c"+Date.now().toString(36)+Math.random().toString(36).slice(2,6):id;
+      let oldPdf=null;
+      if(file){err("Envoi du PDF…");d.pdf=await uploadPdf(nid,file);const o=rows.find(x=>x.id===id);if(o&&o.pdf)oldPdf=o.pdf}
+      if(a==="create"){
+        Object.assign(d,{statut:"attente",risque:false,cree:Date.now(),maj:Date.now(),hist:[H("Devis accepté transmis à "+CA[d.ca])]});
+        const {error}=await sb.from("chantiers").insert({id:nid,data:d});
+        if(error)throw error;
+        rows.push(norm({id:nid,...d}));render();
+        return close();
+      }
+      const old=rows.find(x=>x.id===id);const ch=[];
+      if(old.datePlan!==d.datePlan)ch.push("date planifiée "+(d.datePlan?fd(d.datePlan):"retirée"));
+      if(old.ca!==d.ca)ch.push("attribué à "+CA[d.ca]);
+      await save(id,d,ch.length?ch.join(", "):(file?"PDF remplacé":"Fiche modifiée"));
+      if(oldPdf&&oldPdf.path)await sb.storage.from("devis").remove([oldPdf.path]).catch(()=>{});
+      return detail(id);
+    }
+    if(a==="saveCa"){
+      const f=form(),sm=f.choix==="sansmat";
+      if(!f.choix){btn.disabled=false;return err("Choisissez livraison, mise à dispo fournisseur ou pas de matériel.")}
+      if(!sm&&!f.fournisseur.trim()){btn.disabled=false;return err("Indiquez le fournisseur.")}
+      const r=rows.find(x=>x.id===id);
+      const d={statut:sm?"sansmat":"commande",mode:sm?r.mode:f.choix,fournisseur:sm?"":f.fournisseur.trim(),livraison:sm?null:(f.livraison||null),risque:!!f.risque,noteCa:f.noteCa.trim()};
+      if(r.statut==="attente"){d.traitePar=role();d.traiteLe=Date.now()}
+      const msg=(sm?"Pas de matériel à commander":"Commandé chez "+d.fournisseur+" · "+MODE[d.mode].toLowerCase()+(d.livraison?" le "+fd(d.livraison):""))+(d.risque?" · RISQUE signalé":r.risque?" · risque levé":"");
+      await save(id,d,msg);return close();
+    }
+    if(a==="recu"){await save(id,{statut:"recu",risque:false,recuPar:who(),recuLe:Date.now()},"Matériel reçu");return detail(id)}
+    if(a==="saveManque"){const f=form();if(!f.manque.trim()){btn.disabled=false;return err("Précisez ce qui manque.")}
+      await save(id,{statut:"manque",manque:f.manque.trim(),recuPar:who(),recuLe:Date.now()},"Manque matériel : "+f.manque.trim());return detail(id)}
+    if(a==="del"){
+      if(btn.dataset.sure!=="1"){btn.dataset.sure="1";btn.disabled=false;btn.textContent="Confirmer la suppression";return}
+      const r=rows.find(x=>x.id===id);
+      await removeFiche(r);
+      return close();
+    }
+  }catch(e){if(btn)btn.disabled=false;err("Enregistrement impossible : "+(e&&e.message||e)+". Vérifiez votre connexion et réessayez.")}
+}
+$("#pan").addEventListener("click",e=>{const b=e.target.closest("button[data-a]");if(b){e.preventDefault();act(b.dataset.a,b.dataset.id,b)}});
+$("#list").addEventListener("click",e=>{const b=e.target.closest(".fiche");if(b)detail(b.dataset.id)});
+$("#tabs").addEventListener("click",e=>{const b=e.target.closest("[data-t]");if(b){tab=b.dataset.t;qv="";$("#q").value="";$("#qx").hidden=true;render()}});
+$("#list").addEventListener("click",e=>{const b=e.target.closest("[data-d]");if(b){const n=+b.dataset.d;dayD=n?shift(dayD||today(),n):today();renderTabs();renderDay()}});
+$("#list").addEventListener("change",e=>{if(e.target.id==="dayIn"&&e.target.value){dayD=e.target.value;renderTabs();renderDay()}});
+$("#q").addEventListener("input",e=>{qv=e.target.value;$("#qx").hidden=!qv;renderTabs();renderList()});
+$("#qx").addEventListener("click",()=>{qv="";$("#q").value="";$("#qx").hidden=true;render();$("#q").focus()});
+$("#list").addEventListener("click",e=>{if(e.target.id==="qNew"){advForm();const r=$("#pan [name=ref]");if(r)r.value=qv.trim()}});
+$("#role").addEventListener("change",()=>{tab=null;try{localStorage.setItem("cm_view",role())}catch(e){}render()});
+$("#btnNew").addEventListener("click",()=>advForm());
+/* lâcher un PDF n'importe où sur la page : ouvre une nouvelle fiche avec le PDF (ADV / Direction) */
+document.addEventListener("dragover",ev=>{if([...(ev.dataTransfer?.types||[])].includes("Files"))ev.preventDefault()});
+document.addEventListener("drop",ev=>{
+  if(![...(ev.dataTransfer?.types||[])].includes("Files"))return;
+  ev.preventDefault();
+  if(!(role()==="ADV"||role()==="ALL")||!assets)return;
+  if(!$("#ov").classList.contains("open")||!$("#drop"))advForm();
+  takeFile(ev.dataTransfer);
+});
+
+/* ---------- données (Supabase) ---------- */
+const safe=n=>n.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^A-Za-z0-9._-]+/g,"_").slice(-80);
+async function uploadPdf(id,file){
+  const path=id+"/"+Date.now()+"-"+safe(file.name);
+  const {error}=await sb.storage.from("devis").upload(path,file,{contentType:"application/pdf",upsert:false});
+  if(error)throw error;
+  return{path,name:file.name};
+}
+async function removeFiche(r){
+  if(!r)return;
+  if(r.pdf&&r.pdf.path){const {error}=await sb.storage.from("devis").remove([r.pdf.path]);if(error)throw error}
+  const {error}=await sb.from("chantiers").delete().eq("id",r.id);
+  if(error)throw error;
+  rows=rows.filter(x=>x.id!==r.id);render();
+}
+/* nettoyage : fiche + PDF supprimés si le chantier est dépassé de plus de 30 jours
+   ou si le matériel est reçu depuis plus de 30 jours (une fois par ouverture de la page) */
+const PURGE_J=30;let purged=false;
+const expired=r=>(r.datePlan&&days(r.datePlan)<-PURGE_J)||(r.statut==="recu"&&r.recuLe&&Date.now()-r.recuLe>PURGE_J*864e5);
+async function purge(){
+  if(purged)return;purged=true;
+  for(const r of rows.filter(expired)){try{await removeFiche(r)}catch(e){}}
+}
+function banner(t){const b=$("#banner");b.textContent=t;b.style.display=t?"block":"none"}
+let loading=null,again=false;
+async function load(){
+  if(loading){again=true;return loading}
+  loading=(async()=>{
+    const {data,error}=await sb.from("chantiers").select("id,data");
+    if(error){banner("Lecture impossible : "+error.message);return}
+    banner("");
+    rows=data.map(x=>norm({id:x.id,...(x.data||{})}));
+    render();
+    if(curDetail&&$("#ov").classList.contains("open"))detail(curDetail);
+    purge();
+  })();
+  try{await loading}finally{loading=null;if(again){again=false;load()}}
+}
+let reT=null;const reload=()=>{clearTimeout(reT);reT=setTimeout(load,250)};
+const NAMES={ADV:"ADV",JMI:"José Miguel",AMO:"Anthony Moons",ALL:"Direction"};
+async function start(session){
+  $("#login").classList.remove("open");
+  const {data:prof,error}=await sb.from("profiles").select("role").eq("id",session.user.id).maybeSingle();
+  if(error||!prof){$("#list").innerHTML='<div class="empty">Votre compte n\'a pas encore de rôle (ADV, José Miguel, Anthony ou Direction). Demandez à la direction de l\'ajouter.</div>';$("#btnOut").hidden=false;return}
+  myRole=prof.role;
+  $("#me").textContent=(NAMES[myRole]||myRole)+" · "+session.user.email;
+  $("#btnOut").hidden=false;
+  if(myRole==="ALL"){$("#role").hidden=false;$("#roleLbl").hidden=false}
+  else{$("#role").value=myRole;$("#role").hidden=true;$("#roleLbl").hidden=true}
+  assets=true;live=true;
+  await load();
+  sb.channel("chantiers").on("postgres_changes",{event:"*",schema:"public",table:"chantiers"},reload).subscribe();
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)reload()});
+}
+function showLogin(){$("#login").classList.add("open");const e=$("#lgF [name=email]");e&&e.focus()}
+$("#lgF").addEventListener("submit",async ev=>{
+  ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target));
+  $("#lgErr").textContent="Connexion…";
+  const {data,error}=await sb.auth.signInWithPassword({email:f.email.trim(),password:f.pw});
+  if(error){$("#lgErr").textContent=/invalid/i.test(error.message)?"E-mail ou mot de passe incorrect.":error.message;return}
+  $("#lgErr").textContent="";start(data.session);
+});
+$("#btnOut").addEventListener("click",async()=>{await sb.auth.signOut();location.reload()});
+render();
+(async()=>{
+  const cfg=window.APP_CONFIG||{};
+  if(!window.supabase||!cfg.url||!cfg.anonKey||/COLLER/.test(cfg.url+cfg.anonKey)){banner("Configuration manquante : renseignez l'adresse et la clé Supabase dans config.js (voir le guide).");$("#list").innerHTML="";return}
+  sb=window.supabase.createClient(cfg.url,cfg.anonKey);
+  const {data}=await sb.auth.getSession();
+  if(data&&data.session)start(data.session);else showLogin();
+})();
+}
+</script>
+</body>
+</html>
