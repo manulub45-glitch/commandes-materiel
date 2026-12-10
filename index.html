@@ -53,7 +53,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         <option value="ALL">Direction</option>
       </select>
       <button class="pri" id="btnNew" hidden>+ Devis accepté</button>
-      <button id="btnOut" hidden>Se déconnecter</button>
+      <button id="btnOut" hidden>Changer d'utilisateur</button>
     </div>
   </div>
   <div id="banner"></div>
@@ -132,16 +132,19 @@ dt{color:var(--mut);font-size:14px}dd{margin:0}
 @media(max-width:600px){.grid{grid-template-columns:1fr}dl{grid-template-columns:1fr}dt{margin-top:6px}}
 </style>
 <div class="ov" id="ov" role="dialog" aria-modal="true"><div class="pan" id="pan"></div></div>
-<div class="ov" id="login" role="dialog" aria-modal="true" aria-labelledby="lgT" style="background:var(--bg)"><div class="pan" style="max-width:420px;margin-top:8vh;box-shadow:none;border:1px solid var(--rule)">
+<div class="ov" id="login" role="dialog" aria-modal="true" aria-labelledby="lgT" style="background:var(--bg)"><div class="pan" style="max-width:440px;margin-top:6vh;box-shadow:none;border:1px solid var(--rule)">
   <p class="mut small" style="margin:0 0 6px">Diffusion Services · commandes de matériel</p>
-  <h2 id="lgT">Connexion</h2>
-  <form id="lgF" class="grid" style="grid-template-columns:1fr">
-    <label class="f">Adresse e-mail<input name="email" type="email" autocomplete="username" required></label>
-    <label class="f">Mot de passe<input name="pw" type="password" autocomplete="current-password" required></label>
-    <button class="pri" type="submit">Se connecter</button>
+  <h2 id="lgT">Qui êtes-vous ?</h2>
+  <form id="lgF" class="grid" style="grid-template-columns:1fr 1fr">
+    <label class="opt"><input type="radio" name="who" value="ADV" required> ADV (bureau)</label>
+    <label class="opt"><input type="radio" name="who" value="JMI"> José Miguel</label>
+    <label class="opt"><input type="radio" name="who" value="AMO"> Anthony Moons</label>
+    <label class="opt"><input type="radio" name="who" value="ALL"> Direction</label>
+    <label class="f full">Code d'accès<input name="code" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+    <button class="pri full" type="submit">Entrer</button>
   </form>
   <div class="err" id="lgErr"></div>
-  <p class="small mut">Pas de compte ou mot de passe oublié : demandez à la direction.</p>
+  <p class="small mut">Le code est demandé une seule fois sur cet appareil. Code oublié : demandez à la direction.</p>
 </div></div>
 
 <script src="config.js"></script>
@@ -522,9 +525,9 @@ const NAMES={ADV:"ADV",JMI:"José Miguel",AMO:"Anthony Moons",ALL:"Direction"};
 async function start(session){
   $("#login").classList.remove("open");
   const {data:prof,error}=await sb.from("profiles").select("role").eq("id",session.user.id).maybeSingle();
-  if(error||!prof){$("#list").innerHTML='<div class="empty">Votre compte n\'a pas encore de rôle (ADV, José Miguel, Anthony ou Direction). Demandez à la direction de l\'ajouter.</div>';$("#btnOut").hidden=false;return}
+  if(error||!prof){$("#list").innerHTML='<div class="empty">Ce compte n\'a pas de rôle : relancez le script SQL d\'installation.</div>';$("#btnOut").hidden=false;return}
   myRole=prof.role;
-  $("#me").textContent=(NAMES[myRole]||myRole)+" · "+session.user.email;
+  $("#me").textContent=NAMES[myRole]||myRole;
   $("#btnOut").hidden=false;
   if(myRole==="ALL"){$("#role").hidden=false;$("#roleLbl").hidden=false}
   else{$("#role").value=myRole;$("#role").hidden=true;$("#roleLbl").hidden=true}
@@ -534,11 +537,14 @@ async function start(session){
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)reload()});
 }
 function showLogin(){$("#login").classList.add("open");const e=$("#lgF [name=email]");e&&e.focus()}
+/* chaque rôle correspond à un compte créé par le script SQL ; le code d'accès en est le mot de passe */
+const LOGIN={ALL:"direction@example.com",ADV:"adv@example.com",JMI:"jose.miguel@example.com",AMO:"anthony@example.com"};
 $("#lgF").addEventListener("submit",async ev=>{
   ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target));
-  $("#lgErr").textContent="Connexion…";
-  const {data,error}=await sb.auth.signInWithPassword({email:f.email.trim(),password:f.pw});
-  if(error){$("#lgErr").textContent=/invalid/i.test(error.message)?"E-mail ou mot de passe incorrect.":error.message;return}
+  if(!f.who){$("#lgErr").textContent="Choisissez qui vous êtes.";return}
+  $("#lgErr").textContent="Vérification…";
+  const {data,error}=await sb.auth.signInWithPassword({email:LOGIN[f.who],password:f.code.trim()});
+  if(error){$("#lgErr").textContent=/invalid/i.test(error.message)?"Code incorrect.":/confirm/i.test(error.message)?"Compte non activé : relancez le script SQL.":"Connexion impossible : "+error.message;return}
   $("#lgErr").textContent="";start(data.session);
 });
 $("#btnOut").addEventListener("click",async()=>{await sb.auth.signOut();location.reload()});
