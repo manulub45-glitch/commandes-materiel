@@ -246,7 +246,7 @@ function renderList(){
   let v;
   if(q){
     v=sortList(rows.filter(r=>nrm([r.ref,r.adresse].join(" ")).includes(q)));
-    if(!v.length){$("#list").innerHTML=`<div class="empty"><strong>Aucun devis « ${esc(qv.trim())} »</strong><div class="mut" style="margin:6px 0 12px">Il n'a pas encore été créé dans l'outil.</div>${role()==="ADV"||role()==="ALL"?'<button class="pri" id="qNew">Créer ce devis</button>':""}</div>`;return}
+    if(!v.length){$("#list").innerHTML=`<div class="empty"><strong>Aucun devis « ${esc(qv.trim())} »</strong><div class="mut" style="margin:6px 0 12px">Il n'a pas encore été créé dans l'outil.</div><button class="pri" id="qNew">Créer ce devis</button></div>`;return}
   }else if(tab==="day"){return renderDay()}else{
     const T=tabsFor(),f=T.find(t=>t[0]===tab)[2];
     v=rows.filter(f);
@@ -279,7 +279,7 @@ function renderDay(){
     <p class="small mut">Toutes les fiches, tous chargés d'affaires confondus. Les fiches de plus de 30 jours sont supprimées automatiquement.</p>`;
 }
 function render(){
-  $("#btnNew").hidden=!(role()==="ADV"||role()==="ALL");
+  $("#btnNew").hidden=!assets;
   renderSuivi();renderTabs();renderList();
 }
 
@@ -293,10 +293,10 @@ const form=()=>Object.fromEntries(new FormData($("#pan form")));
 
 function advForm(r){
   const e=r||{},isNew=!r;
-  open(`<h2>${isNew?"Devis accepté":"Modifier la fiche"}</h2><p class="mut small" style="margin:0">La fiche part dans la liste du chargé d'affaires choisi. « URGENT » la place en rouge en tête de la liste de tous.</p>
+  open(`<h2>${isNew?"Devis accepté":"Modifier la fiche"}</h2><p class="mut small" style="margin:0">La fiche part dans la liste du chargé d'affaires choisi (par défaut, vous-même si vous êtes chargé d'affaires). « URGENT » la place en rouge en tête de la liste de tous.</p>
   <form class="grid">
     ${fld("ref","Référence du devis *","text",e.ref)}
-    <label class="f">Attribuer à *<select name="ca">${["JMI","AMO","URGENT"].map(k=>`<option value="${k}"${(e.ca||"JMI")===k?" selected":""}>${CA[k]}</option>`).join("")}</select></label>
+    <label class="f">Attribuer à *<select name="ca">${["JMI","AMO","URGENT"].map(k=>`<option value="${k}"${(e.ca||(isCA()?role():"JMI"))===k?" selected":""}>${CA[k]}</option>`).join("")}</select></label>
     ${fld("adresse","Adresse du chantier *","text",e.adresse,"full")}
     ${fld("datePlan","Date planifiée (si connue)","date",e.datePlan)}
     <span></span>
@@ -381,6 +381,7 @@ function detail(id){
   const a=alerts(r),ro=role();
   const canCa=isCA()&&r.statut!=="recu"&&(r.ca===ro||r.ca==="URGENT"||r.traitePar===ro);
   const canAdv=ro==="ADV"||ro==="ALL";
+  const canEdit=canAdv||(isCA()&&(r.ca===ro||r.traitePar===ro||r.creePar===ro));
   open(`<p class="mut small" style="margin:0">${r.ca==="URGENT"?'<span class="tag red">URGENT</span>':esc(CA[r.ca])}</p>
   <h2>${esc(r.ref)}</h2><div style="display:flex;gap:6px;flex-wrap:wrap">${a.map(x=>`<span class="tag ${x[0]}">${esc(x[1])}</span>`).join("")}</div>
   <dl>
@@ -392,7 +393,7 @@ function detail(id){
     ${r.traitePar?`<dt>Traité par</dt><dd>${esc(CA[r.traitePar]||r.traitePar)}${r.traiteLe&&r.cree?` · ${Math.max(0,Math.round((r.traiteLe-r.cree)/864e5))} j après la saisie`:""}</dd>`:""}
     ${r.noteCa?`<dt>Commentaire chargé d'affaires</dt><dd>${esc(r.noteCa)}</dd>`:""}
   </dl>
-  <div class="acts" style="justify-content:space-between"><span style="display:flex;gap:8px;flex-wrap:wrap">${canAdv?`<button data-a="edit" data-id="${esc(id)}">Modifier / date planifiée</button><button data-a="del" data-id="${esc(id)}">Supprimer</button>`:""}</span>
+  <div class="acts" style="justify-content:space-between"><span style="display:flex;gap:8px;flex-wrap:wrap">${canEdit?`<button data-a="edit" data-id="${esc(id)}">Modifier / date planifiée</button>`:""}${canAdv?`<button data-a="del" data-id="${esc(id)}">Supprimer</button>`:""}</span>
   <span style="display:flex;gap:8px;flex-wrap:wrap"><button data-a="close">Fermer</button>${EN_CMD.includes(r.statut)?`<button data-a="fManque" data-id="${esc(id)}">Manque matériel</button><button class="pri" data-a="recu" data-id="${esc(id)}">Matériel reçu</button>`:""}${canCa?`<button class="pri" data-a="fCa" data-id="${esc(id)}">${r.statut==="attente"?"Traiter la commande":"Mettre à jour"}</button>`:""}</span></div>
   <ul class="hist mut">${(r.hist||[]).slice().reverse().map(h=>`<li>${esc(new Date(h.t).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}))} · ${esc(h.r)} · ${esc(h.a)}</li>`).join("")}</ul>`,id);
 }
@@ -428,7 +429,7 @@ async function act(a,id,btn){
       let oldPdf=null;
       if(file){err("Envoi du PDF…");d.pdf=await uploadPdf(nid,file);const o=rows.find(x=>x.id===id);if(o&&o.pdf)oldPdf=o.pdf}
       if(a==="create"){
-        Object.assign(d,{statut:"attente",risque:false,cree:Date.now(),maj:Date.now(),hist:[H("Devis accepté transmis à "+CA[d.ca])]});
+        Object.assign(d,{statut:"attente",risque:false,creePar:role(),cree:Date.now(),maj:Date.now(),hist:[H("Devis accepté transmis à "+CA[d.ca])]});
         const {error}=await sb.from("chantiers").insert({id:nid,data:d});
         if(error)throw error;
         rows.push(norm({id:nid,...d}));render();
@@ -477,7 +478,7 @@ document.addEventListener("dragover",ev=>{if([...(ev.dataTransfer?.types||[])].i
 document.addEventListener("drop",ev=>{
   if(![...(ev.dataTransfer?.types||[])].includes("Files"))return;
   ev.preventDefault();
-  if(!(role()==="ADV"||role()==="ALL")||!assets)return;
+  if(!assets)return;
   if(!$("#ov").classList.contains("open")||!$("#drop"))advForm();
   takeFile(ev.dataTransfer);
 });
@@ -525,7 +526,7 @@ const NAMES={ADV:"ADV",JMI:"José Miguel",AMO:"Anthony Moons",ALL:"Direction"};
 async function start(session){
   $("#login").classList.remove("open");
   const {data:prof,error}=await sb.from("profiles").select("role").eq("id",session.user.id).maybeSingle();
-  if(error||!prof){$("#list").innerHTML='<div class="empty">Ce compte n\'a pas de rôle : relancez le script SQL d\'installation.</div>';$("#btnOut").hidden=false;return}
+  if(error||!prof){$("#list").innerHTML='<div class="empty"></div>';$("#list .empty").textContent=error?"Lecture du rôle impossible : "+error.message:"Ce compte n'a pas de rôle : relancez le script SQL d'installation.";$("#btnOut").hidden=false;return}
   myRole=prof.role;
   $("#me").textContent=NAMES[myRole]||myRole;
   $("#btnOut").hidden=false;
