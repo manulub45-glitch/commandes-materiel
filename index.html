@@ -6,6 +6,11 @@
 <title>Commandes matériel chantiers</title>
 <meta name="theme-color" content="#0b5d63">
 <link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Commandes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -53,6 +58,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         <option value="ALL">Direction</option>
       </select>
       <button class="pri" id="btnNew" hidden>+ Devis accepté</button>
+      <button id="btnNotif" hidden>Activer les notifications</button>
       <button id="btnOut" hidden>Changer d'utilisateur</button>
     </div>
   </div>
@@ -151,7 +157,7 @@ dt{color:var(--mut);font-size:14px}dd{margin:0}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 {
-const CA={JMI:"José Miguel",AMO:"Anthony Moons",URGENT:"URGENT"};
+const CA={JMI:"José Miguel",AMO:"Anthony Moons",URGENT:"URGENT",ALL:"Direction",ADV:"ADV"};
 const ALERTE_J=3,VIGIL_J=7;
 const MODE={livraison:"Livraison",dispo:"Mise à dispo fournisseur"};
 const EN_CMD=["commande","manque"],FINI=["recu","sansmat"];
@@ -379,7 +385,7 @@ function caForm(id){
 function detail(id){
   const r=rows.find(x=>x.id===id);if(!r)return close();
   const a=alerts(r),ro=role();
-  const canCa=isCA()&&r.statut!=="recu"&&(r.ca===ro||r.ca==="URGENT"||r.traitePar===ro);
+  const canCa=r.statut!=="recu"&&((isCA()&&(r.ca===ro||r.ca==="URGENT"||r.traitePar===ro))||ro==="ALL"||myRole==="ALL");
   const canAdv=ro==="ADV"||ro==="ALL";
   const canEdit=canAdv||(isCA()&&(r.ca===ro||r.traitePar===ro||r.creePar===ro));
   open(`<p class="mut small" style="margin:0">${r.ca==="URGENT"?'<span class="tag red">URGENT</span>':esc(CA[r.ca])}</p>
@@ -416,6 +422,8 @@ async function act(a,id,btn){
     if(a==="edit")return advForm(rows.find(x=>x.id===id));
     if(a==="fCa")return caForm(id);
     if(a==="pdf")return showPdf(id);
+    if(a==="notifOff")return notifOff();
+    if(a==="notifTest")return notifTest(btn);
     if(a==="fManque"){const r=rows.find(x=>x.id===id);return open(`<h2>Manque matériel · ${esc(r.ref)}</h2><p class="mut small" style="margin:0">${esc(r.adresse||"")} · chantier ${r.datePlan?fd(r.datePlan):"pas encore planifié"}</p>
       <form class="grid"><label class="f full">Ce qui manque *<textarea name="manque" rows="3">${esc(r.manque)}</textarea></label></form><div class="err" id="err"></div>
       <div class="acts"><button data-a="back" data-id="${esc(id)}">Retour</button><button class="pri" data-a="saveManque" data-id="${esc(id)}">Signaler le manque</button></div>`)}
@@ -433,12 +441,16 @@ async function act(a,id,btn){
         const {error}=await sb.from("chantiers").insert({id:nid,data:d});
         if(error)throw error;
         rows.push(norm({id:nid,...d}));render();
+        notifNew(d);
         return close();
       }
       const old=rows.find(x=>x.id===id);const ch=[];
       if(old.datePlan!==d.datePlan)ch.push("date planifiée "+(d.datePlan?fd(d.datePlan):"retirée"));
       if(old.ca!==d.ca)ch.push("attribué à "+CA[d.ca]);
+      const caChanged=old.ca!==d.ca,dateChanged=old.datePlan!==d.datePlan,suivi=old.traitePar||old.ca,enCmd=old.statut!=="attente";
       await save(id,d,ch.length?ch.join(", "):(file?"PDF remplacé":"Fiche modifiée"));
+      if(caChanged)notifNew({...old,...d});
+      else if(dateChanged&&enCmd)notif([suivi],"Date de chantier modifiée",d.ref+" · "+(d.datePlan?"chantier le "+fd(d.datePlan):"date retirée"),"date-"+id);
       if(oldPdf&&oldPdf.path)await sb.storage.from("devis").remove([oldPdf.path]).catch(()=>{});
       return detail(id);
     }
@@ -450,11 +462,17 @@ async function act(a,id,btn){
       const d={statut:sm?"sansmat":"commande",mode:sm?r.mode:f.choix,fournisseur:sm?"":f.fournisseur.trim(),livraison:sm?null:(f.livraison||null),risque:!!f.risque,noteCa:f.noteCa.trim()};
       if(r.statut==="attente"){d.traitePar=role();d.traiteLe=Date.now()}
       const msg=(sm?"Pas de matériel à commander":"Commandé chez "+d.fournisseur+" · "+MODE[d.mode].toLowerCase()+(d.livraison?" le "+fd(d.livraison):""))+(d.risque?" · RISQUE signalé":r.risque?" · risque levé":"");
-      await save(id,d,msg);return close();
+      const nouveauRisque=d.risque&&!r.risque;
+      await save(id,d,msg);
+      if(nouveauRisque)notif(["ADV","ALL"],"Risque sur la livraison",r.ref+" · "+(r.adresse||"")+(d.livraison?" · livraison prévue "+fd(d.livraison):""),"risque-"+id);
+      return close();
     }
-    if(a==="recu"){await save(id,{statut:"recu",risque:false,recuPar:who(),recuLe:Date.now()},"Matériel reçu");return detail(id)}
+    if(a==="recu"){const r=rows.find(x=>x.id===id);await save(id,{statut:"recu",risque:false,recuPar:who(),recuLe:Date.now()},"Matériel reçu");
+      notif([r.traitePar||r.ca],"Matériel reçu",r.ref+" · "+(r.adresse||"")+" · par "+who(),"recu-"+id);return detail(id)}
     if(a==="saveManque"){const f=form();if(!f.manque.trim()){btn.disabled=false;return err("Précisez ce qui manque.")}
-      await save(id,{statut:"manque",manque:f.manque.trim(),recuPar:who(),recuLe:Date.now()},"Manque matériel : "+f.manque.trim());return detail(id)}
+      const r=rows.find(x=>x.id===id);
+      await save(id,{statut:"manque",manque:f.manque.trim(),recuPar:who(),recuLe:Date.now()},"Manque matériel : "+f.manque.trim());
+      notif(["ADV","ALL",r.traitePar||r.ca],"Manque matériel",r.ref+" · "+f.manque.trim(),"manque-"+id);return detail(id)}
     if(a==="del"){
       if(btn.dataset.sure!=="1"){btn.dataset.sure="1";btn.disabled=false;btn.textContent="Confirmer la suppression";return}
       const r=rows.find(x=>x.id===id);
@@ -523,6 +541,66 @@ async function load(){
 }
 let reT=null;const reload=()=>{clearTimeout(reT);reT=setTimeout(load,250)};
 const NAMES={ADV:"ADV",JMI:"José Miguel",AMO:"Anthony Moons",ALL:"Direction"};
+/* ---------- notifications sur téléphone ---------- */
+const VAPID_PUBLIC="BB2PK3bIhj1b8ZY0UndErzEa3WDfVz6W77pvVoVLNDVBlSIbfWPJqW00hE_eC9pkuNlyRuXfKa0Taj6tpa0GmDI";
+let swReg=null,myEndpoint=null;
+const pushOk=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+const isIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const standalone=()=>window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+const b64u=s=>{const p="=".repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+function notif(roles,title,body,tag){
+  const rs=[...new Set(roles)].filter(r=>["ADV","JMI","AMO","ALL"].includes(r)&&r!==myRole);
+  if(!rs.length||!sb)return;
+  try{sb.functions.invoke("notify",{body:{roles:rs,title,body,tag,exclude:myEndpoint}}).catch(()=>{})}catch(e){}
+}
+function notifNew(d){
+  const roles=d.ca==="URGENT"?["JMI","AMO","ALL"]:[d.ca];
+  notif(roles,d.ca==="URGENT"?"URGENT · matériel à commander":"Nouveau devis à commander",d.ref+" · "+(d.adresse||"")+(d.datePlan?" · chantier le "+fd(d.datePlan):""),"new-"+d.ref);
+}
+async function saveSub(sub){
+  myEndpoint=sub.endpoint;
+  const {data:{user}}=await sb.auth.getUser();
+  const {error}=await sb.from("push_subscriptions").upsert({endpoint:sub.endpoint,user_id:user.id,role:myRole,sub:sub.toJSON()});
+  if(error)throw error;
+}
+function setNotifBtn(on){const b=$("#btnNotif");b.hidden=false;b.textContent=on?"Notifications activées":"Activer les notifications";b.classList.toggle("pri",!on)}
+async function initNotif(){
+  if(!pushOk()){if(isIOS()&&!standalone())setNotifBtn(false);return}
+  try{
+    swReg=await navigator.serviceWorker.register("sw.js");
+    const sub=await swReg.pushManager.getSubscription();
+    if(sub&&Notification.permission==="granted"){await saveSub(sub);setNotifBtn(true)}else setNotifBtn(false);
+  }catch(e){setNotifBtn(false)}
+}
+async function enableNotif(){
+  if(isIOS()&&!standalone())return open(`<h2>Notifications sur iPhone</h2>
+    <p>Sur iPhone, les notifications ne marchent que depuis l'icône de l'outil sur l'écran d'accueil (iOS 16.4 ou plus récent) :</p>
+    <ol><li>Dans Safari, touchez le bouton <strong>Partager</strong> (carré avec une flèche).</li><li>Choisissez <strong>Sur l'écran d'accueil</strong>, puis <strong>Ajouter</strong>.</li><li>Ouvrez l'outil depuis la nouvelle icône, entrez votre code, puis touchez <strong>Activer les notifications</strong>.</li></ol>
+    <div class="acts"><button data-a="close">Compris</button></div>`);
+  if(!pushOk())return open(`<h2>Notifications</h2><p>Ce navigateur ne prend pas en charge les notifications. Sur Android, utilisez Chrome ; sur iPhone, ajoutez l'outil à l'écran d'accueil.</p><div class="acts"><button data-a="close">Fermer</button></div>`);
+  const sub0=swReg&&await swReg.pushManager.getSubscription();
+  if(sub0&&Notification.permission==="granted")return open(`<h2>Notifications activées</h2><p>Cet appareil reçoit les notifications de votre rôle : ${esc(NAMES[myRole]||myRole)}.</p>
+    <div class="acts"><button data-a="notifOff">Désactiver sur cet appareil</button><button data-a="notifTest">Envoyer un test</button><button class="pri" data-a="close">Fermer</button></div><div class="err" id="err"></div>`);
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=="granted")return open(`<h2>Notifications refusées</h2><p>Autorisez les notifications pour cet outil dans les réglages du téléphone (iPhone : Réglages &gt; Notifications &gt; Commandes), puis réessayez.</p><div class="acts"><button data-a="close">Fermer</button></div>`);
+    swReg=swReg||await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+    const sub=await swReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID_PUBLIC)});
+    await saveSub(sub);setNotifBtn(true);
+    open(`<h2>Notifications activées</h2><p>Vous serez prévenu sur cet appareil des événements qui vous concernent.</p><div class="acts"><button data-a="notifTest">Envoyer un test</button><button class="pri" data-a="close">Fermer</button></div><div class="err" id="err"></div>`);
+  }catch(e){open(`<h2>Activation impossible</h2><p></p><div class="acts"><button data-a="close">Fermer</button></div>`);$("#pan p").textContent="Erreur : "+(e&&e.message||e)}
+}
+async function notifOff(){
+  try{const sub=swReg&&await swReg.pushManager.getSubscription();if(sub){await sb.from("push_subscriptions").delete().eq("endpoint",sub.endpoint);await sub.unsubscribe()}}catch(e){}
+  myEndpoint=null;setNotifBtn(false);close();
+}
+async function notifTest(btn){
+  const e=$("#err");if(e)e.textContent="Envoi…";
+  const {data,error}=await sb.functions.invoke("notify",{body:{roles:[myRole],title:"Test",body:"Les notifications fonctionnent sur cet appareil.",tag:"test"}});
+  if(e)e.textContent=error?"Échec : "+error.message+" (la fonction notify est-elle déployée ?)":(data&&data.sent?"Envoyé : la notification va arriver.":"Aucun appareil abonné trouvé.");
+}
+$("#btnNotif").addEventListener("click",enableNotif);
 async function start(session){
   $("#login").classList.remove("open");
   const {data:prof,error}=await sb.from("profiles").select("role").eq("id",session.user.id).maybeSingle();
@@ -534,6 +612,7 @@ async function start(session){
   else{$("#role").value=myRole;$("#role").hidden=true;$("#roleLbl").hidden=true}
   assets=true;live=true;
   await load();
+  initNotif();
   sb.channel("chantiers").on("postgres_changes",{event:"*",schema:"public",table:"chantiers"},reload).subscribe();
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)reload()});
 }
@@ -548,7 +627,9 @@ $("#lgF").addEventListener("submit",async ev=>{
   if(error){$("#lgErr").textContent=/invalid/i.test(error.message)?"Code incorrect.":/confirm/i.test(error.message)?"Compte non activé : relancez le script SQL.":"Connexion impossible : "+error.message;return}
   $("#lgErr").textContent="";start(data.session);
 });
-$("#btnOut").addEventListener("click",async()=>{await sb.auth.signOut();location.reload()});
+$("#btnOut").addEventListener("click",async()=>{
+  try{if(myEndpoint)await sb.from("push_subscriptions").delete().eq("endpoint",myEndpoint)}catch(e){}
+  await sb.auth.signOut();location.reload()});
 render();
 (async()=>{
   const cfg=window.APP_CONFIG||{};
